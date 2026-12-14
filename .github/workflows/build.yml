@@ -61,6 +61,44 @@ jobs:
           sub(ds, "FileOutputStream(Database.instance.internal.path)",
                   'java.io.File("$dbPath-wal").delete()\n                    java.io.File("$dbPath-shm").delete()\n                    FileOutputStream(dbPath)')
 
+          # Quick picks: skip local files as the seed song, and show the real error
+          qp = "app/src/main/kotlin/it/vfsfitvnm/vimusic/ui/screens/home/HomeQuickPicks.kt"
+          sub(qp, '(song?.id ?: "J7p4bzqLvCw")',
+                  '(song?.id?.takeUnless { it.startsWith("local:") } ?: "J7p4bzqLvCw")')
+          sub(qp, "text = stringResource(R.string.error_message),",
+                  'text = "${it.javaClass.simpleName}: ${it.message?.take(600)}",')
+
+          # Restore: report on screen what was read, or why it failed
+          d = open(ds).read()
+          new = """val result = runCatching {
+                      val input = context.applicationContext.contentResolver.openInputStream(uri)
+                          ?: error("Could not open the chosen file")
+                      java.io.File("$dbPath-wal").delete()
+                      java.io.File("$dbPath-shm").delete()
+                      val bytes = input.use { i -> FileOutputStream(dbPath).use { o -> i.copyTo(o) } }
+                      android.database.sqlite.SQLiteDatabase.openDatabase(
+                          dbPath, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+                      ).use { db ->
+                          fun count(table: String) = db.rawQuery("SELECT COUNT(*) FROM $table", null)
+                              .use { c -> c.moveToFirst(); c.getInt(0) }
+                          "Restored $bytes bytes: ${count("Song")} songs, ${count("Playlist")} playlists"
+                      }
+                  }.getOrElse { e -> "Restore failed: $e" }
+
+                  android.os.Handler(android.os.Looper.getMainLooper()).post {
+                      android.widget.Toast.makeText(
+                          context.applicationContext, result, android.widget.Toast.LENGTH_LONG
+                      ).show()
+                  }
+                  Thread.sleep(5000)
+
+                  context.stopService(context.intent<PlayerService>())
+                  exitProcess(0)"""
+          d, n = re.subn(r"context\.applicationContext\.contentResolver\.openInputStream\(uri\).*?exitProcess\(0\)",
+                         lambda m: new, d, flags=re.S)
+          assert n == 1
+          open(ds, "w").write(d)
+
           open(ps, "w").write(s)
 
           # Save the song size, so fully cached songs play without internet
