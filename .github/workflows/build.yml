@@ -54,6 +54,13 @@ jobs:
           s, n = re.subn(r"val body = Innertube\.player\(.*?Pair\(finalUrl, format\.contentLength\)",
                          "NewPipeUtils.getAudio(requestedMediaId)", s, flags=re.S)
           assert n == 1
+          # Fix restore: the database was reopened while being overwritten
+          ds = "app/src/main/kotlin/it/vfsfitvnm/vimusic/ui/screens/settings/DatabaseSettings.kt"
+          sub(ds, "Database.instance.internal.close()",
+                  "val dbPath = Database.instance.internal.path!!\n            Database.instance.internal.close()")
+          sub(ds, "FileOutputStream(Database.instance.internal.path)",
+                  'java.io.File("$dbPath-wal").delete()\n                    java.io.File("$dbPath-shm").delete()\n                    FileOutputStream(dbPath)')
+
           open(ps, "w").write(s)
 
           # Save the song size, so fully cached songs play without internet
